@@ -37,6 +37,8 @@ npm run preview    # serve o build
 4. **Deploy the stack.** O Portainer clona o repositório e faz o build da imagem (Node 22 compila, Nginx serve os arquivos estáticos). O primeiro build leva alguns minutos.
 5. Para atualizar: faça o push no GitHub e, na stack, use **Pull and redeploy** (ou ative *GitOps updates* para fazer isso automaticamente).
 
+> **Erro `pull access denied for escriba`?** A imagem é construída no próprio servidor, não existe em nenhum registry. Por isso o compose não tem `image:`; se aparecer esse erro, confira que não há `image:` no YAML e desligue a opção **Re-pull image** da stack.
+
 > A stack usa `build:`, então precisa rodar em um host Docker standalone (ou em Swarm com a imagem já publicada em um registry — o Swarm não faz build).
 
 ### HTTPS é obrigatório para a câmera ao vivo

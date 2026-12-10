@@ -3,13 +3,16 @@
 #
 # Variável opcional (aba "Environment variables" do Portainer):
 #   PORT=8080   porta publicada no host (padrão 8080)
+#
+# Importante: não coloque "image:" aqui. A imagem é construída no próprio host a partir do
+# Dockerfile; com "image: escriba:latest" o Portainer tenta baixá-la de um registry e dá
+# "pull access denied". Se a stack tiver "Re-pull image" ligado, desligue.
 
 services:
   escriba:
     build:
       context: .
       dockerfile: Dockerfile
-    image: escriba:latest
     container_name: escriba
     restart: unless-stopped
     ports:
