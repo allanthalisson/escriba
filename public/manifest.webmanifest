@@ -1,0 +1,12 @@
+{
+  "name": "Escriba",
+  "short_name": "Escriba",
+  "description": "Catalogue e organize seus livros com scanner, foto da capa e IA.",
+  "lang": "pt-BR",
+  "start_url": "/#/acervo",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f4eee1",
+  "theme_color": "#f4eee1",
+  "icons": [{ "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

@@ -1,0 +1,39 @@
+# Escriba — stack para o Portainer (Stacks → Add stack → Repository)
+# Compose path: docker-compose.yml
+#
+# Variável opcional (aba "Environment variables" do Portainer):
+#   PORT=8080   porta publicada no host (padrão 8080)
+
+services:
+  escriba:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: escriba:latest
+    container_name: escriba
+    restart: unless-stopped
+    ports:
+      - "${PORT:-8080}:80"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/healthz"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
+
+    # --- Exemplo com Traefik (HTTPS automático; necessário para a câmera ao vivo) ---
+    # Descomente, troque o domínio e o nome da rede/entrypoint/resolver para os do seu Traefik.
+    # Se usar isto, remova o bloco "ports" acima.
+    #
+    # labels:
+    #   - "traefik.enable=true"
+    #   - "traefik.http.routers.escriba.rule=Host(`livros.seudominio.com`)"
+    #   - "traefik.http.routers.escriba.entrypoints=websecure"
+    #   - "traefik.http.routers.escriba.tls.certresolver=letsencrypt"
+    #   - "traefik.http.services.escriba.loadbalancer.server.port=80"
+    # networks:
+    #   - proxy
+
+# networks:
+#   proxy:
+#     external: true
