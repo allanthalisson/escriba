@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { openCamera, cameraSupported, secureContextOk, cameraErrorMessage, startScanLoop, getDetector } from '../lib/scanner.js';
 import { toDataUrl, toThumb } from '../lib/image.js';
 import { Icon } from './icons.jsx';
+import { HttpsLink } from './HttpsHint.jsx';
 
 /**
  * Câmera ao vivo.
@@ -106,7 +107,7 @@ export function CameraPane({ mode, onIsbn, onApi, paused = false, children }) {
           <div class="camera-msg camera-error">
             <Icon name="camera" size={28} />
             <p>{error}</p>
-            {secureContextOk() && <button class="btn btn-paper" onClick={() => start()}>Tentar de novo</button>}
+            {secureContextOk() ? <button class="btn btn-paper" onClick={() => start()}>Tentar de novo</button> : <HttpsLink explain={false} class="btn btn-paper" />}
           </div>
         )}
         {status === 'live' && mode === 'barcode' && (

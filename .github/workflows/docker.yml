@@ -1,7 +1,7 @@
 name: Publicar imagem Docker
 
-# A cada push na main, constrói a imagem e publica em ghcr.io/<usuario>/escriba:latest.
-# O Portainer só precisa baixar essa imagem (sem build no servidor).
+# A cada push na main: constrói a imagem, roda um teste de fumaça e, se passar, publica em
+# ghcr.io/<usuario>/escriba:latest. O Portainer só precisa baixar essa imagem.
 
 on:
   push:
@@ -24,13 +24,58 @@ jobs:
 
       - uses: docker/setup-buildx-action@v3
 
+      # imagem local (amd64) só para o teste
+      - name: Build para teste
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: escriba:test
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Teste de fumaça (HTTP + HTTPS)
+        run: |
+          set -eu
+          docker run -d --name esc -p 8080:80 -p 8443:443 -e PUBLIC_HTTPS_PORT=8443 escriba:test
+          for i in $(seq 1 30); do curl -fsS http://localhost:8080/healthz >/dev/null 2>&1 && break; sleep 1; done
+          docker logs esc | grep escriba-tls || true
+
+          echo "--- HTTP"
+          curl -fsS http://localhost:8080/healthz
+          curl -fsS http://localhost:8080/ | grep -q "<div id=\"app\"" && echo "index ok"
+          curl -fsS http://localhost:8080/runtime.json | tee /dev/stderr | grep -q '"httpsPort":8443'
+
+          echo "--- HTTPS (autoassinado)"
+          curl -fsSk https://localhost:8443/healthz
+          curl -fsSkI https://localhost:8443/ | tee /dev/stderr | grep -qi 'permissions-policy: camera=(self)'
+
+          echo "--- WASM com o tipo certo e rota SPA"
+          WASM=$(docker exec esc sh -c 'ls /usr/share/nginx/html/assets | grep "\.wasm$" | head -1')
+          curl -fsSI "http://localhost:8080/assets/$WASM" | tee /dev/stderr | grep -qi 'content-type: application/wasm'
+          curl -fsS http://localhost:8080/qualquer/rota | grep -q "<div id=\"app\"" && echo "spa fallback ok"
+
+          echo "--- TLS_HOSTS inválido: HTTPS desliga, HTTP continua"
+          docker run -d --name esc2 -p 8081:80 -e TLS_HOSTS="IP:isso-nao-e-ip" escriba:test
+          for i in $(seq 1 30); do curl -fsS http://localhost:8081/healthz >/dev/null 2>&1 && break; sleep 1; done
+          curl -fsS http://localhost:8081/healthz
+          docker logs esc2 | grep escriba-tls || true
+          test "$(curl -s -o /dev/null -w '%{content_type}' http://localhost:8081/runtime.json | grep -c json)" = "0"
+
+      - name: Logs em caso de falha
+        if: failure()
+        run: |
+          docker logs esc || true
+          docker logs esc2 || true
+
       - uses: docker/login-action@v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - uses: docker/build-push-action@v6
+      - name: Publicar (amd64 + arm64)
+        uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/amd64,linux/arm64

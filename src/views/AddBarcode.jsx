@@ -5,6 +5,7 @@ import { uid } from '../lib/util.js';
 import { toIsbn13 } from '../lib/isbn.js';
 import { addByIsbn } from '../lib/adding.js';
 import { beep, detectIsbn, secureContextOk } from '../lib/scanner.js';
+import { HttpsLink } from '../components/HttpsHint.jsx';
 import { fileToBitmap, toCanvas } from '../lib/image.js';
 import { CameraPane } from '../components/CameraPane.jsx';
 import { Cover } from '../components/Cover.jsx';
@@ -116,6 +117,7 @@ export function AddBarcode() {
         {!secureContextOk() && (
           <div class="note note-warn">
             <Icon name="alert" size={16} /> A câmera ao vivo só funciona em <b>HTTPS</b> (ou localhost). Enquanto isso, use <b>Tirar foto do código</b> abaixo — funciona em qualquer conexão.
+            <HttpsLink />
           </div>
         )}
         <CameraPane mode="barcode" onIsbn={handleIsbn} onApi={(a) => (apiRef.current = a)}>

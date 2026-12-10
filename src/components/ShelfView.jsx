@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'preact/hooks';
-import { assignBooks, addGroup, updateGroup, deleteGroup } from '../store.js';
+import { moveBook, addGroup, updateGroup, deleteGroup } from '../store.js';
 import { openBook } from '../ui.js';
 import { useWidth } from '../lib/hooks.js';
 import { chunk, hash, plural } from '../lib/util.js';
@@ -15,7 +15,14 @@ const spineHeight = (b, sc) => Math.round((124 + (hash(`${b.title}h`) % 5) * 9) 
 
 /* ----------------------------------- Livro ----------------------------------- */
 
-function ShelfBook({ book, mode, w, sc, color, fg, idx }) {
+let draggingId = null; // livro que está sendo arrastado agora (dataTransfer não é legível durante o dragover)
+
+/**
+ * onDropBook(dragId, side): outro livro foi solto sobre este (side = 'before' | 'after').
+ * onNudge(-1 | 1): Alt+←/→ com o livro focado.
+ */
+function ShelfBook({ book, mode, w, sc, color, fg, idx, onDropBook, onNudge }) {
+  const [side, setSide] = useState(null); // onde o livro arrastado entraria: 'before' | 'after' | null
   const tip = `${book.title}${book.authors?.[0] ? ` — ${book.authors[0]}` : ''}`;
   const common = {
     role: 'button',
@@ -23,34 +30,82 @@ function ShelfBook({ book, mode, w, sc, color, fg, idx }) {
     draggable: true,
     title: tip,
     'aria-label': tip,
+    'aria-keyshortcuts': 'Alt+ArrowLeft Alt+ArrowRight',
+    'data-book': book.id,
     onDragStart: (e) => {
+      draggingId = book.id;
       e.dataTransfer.setData('text/plain', book.id);
       e.dataTransfer.effectAllowed = 'move';
       e.currentTarget.classList.add('dragging');
     },
-    onDragEnd: (e) => e.currentTarget.classList.remove('dragging'),
+    onDragEnd: (e) => {
+      draggingId = null;
+      e.currentTarget.classList.remove('dragging');
+    },
+    onDragOver: (e) => {
+      // não interrompe a propagação: a seção do grupo continua se destacando como alvo
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'move';
+      if (draggingId === book.id) return; // sobre o próprio livro não há onde "inserir"
+      const r = e.currentTarget.getBoundingClientRect();
+      const next = e.clientX < r.left + r.width / 2 ? 'before' : 'after';
+      if (next !== side) setSide(next);
+    },
+    onDragLeave: (e) => !e.currentTarget.contains(e.relatedTarget) && setSide(null),
+    onDrop: (e) => {
+      const id = e.dataTransfer.getData('text/plain');
+      const at = side;
+      setSide(null);
+      if (!id) return;
+      e.preventDefault();
+      e.__escribaBook = true; // a seção só limpa o destaque, sem mandar o livro para o fim
+      if (id !== book.id) onDropBook?.(id, at || 'before'); // solto sobre si mesmo: nada a fazer
+    },
     onClick: () => openBook(book.id),
-    onKeyDown: (e) => (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), openBook(book.id)),
+    onKeyDown: (e) => {
+      if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+        e.preventDefault();
+        onNudge?.(e.key === 'ArrowLeft' ? -1 : 1);
+      } else if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        openBook(book.id);
+      }
+    },
   };
+  const bar = side && <i class="drop-bar" aria-hidden="true" />;
+  const cls = side ? ` drop-${side}` : '';
   if (mode === 'covers') {
     return (
-      <div {...common} class="sb sb-cover" style={{ width: w, '--i': idx }}>
+      <div {...common} class={`sb sb-cover${cls}`} style={{ width: w, '--i': idx }}>
         <Cover book={book} />
+        {bar}
       </div>
     );
   }
   const v = hash(book.title) % 4;
   return (
-    <div {...common} class={`sb sb-spine v${v}`} style={{ width: spineWidth(book, sc), height: spineHeight(book, sc), '--c': color, '--fg': fg, '--i': idx }}>
+    <div {...common} class={`sb sb-spine v${v}${cls}`} style={{ width: spineWidth(book, sc), height: spineHeight(book, sc), '--c': color, '--fg': fg, '--i': idx }}>
       <span class="st">{book.title}</span>
+      {bar}
     </div>
   );
 }
 
 /* ------------------------- Prateleira (linhas de livros + tábua) ------------------------- */
 
-function ShelfRows({ list, mode, color, fg }) {
+/** onMove(bookId, targetId, side): posiciona `bookId` antes/depois de `targetId` nesta prateleira. */
+function ShelfRows({ list, mode, color, fg, onMove }) {
   const ref = useRef(null);
+
+  const nudge = (i, dir) => {
+    const target = list[i + dir];
+    if (!target) return;
+    const id = list[i].id;
+    onMove?.(id, target.id, dir < 0 ? 'before' : 'after');
+    // o livro pode mudar de linha (e ser remontado): devolve o foco a ele
+    requestAnimationFrame(() => requestAnimationFrame(() => ref.current?.querySelector(`[data-book="${id}"]`)?.focus()));
+  };
+
   const width = useWidth(ref);
   const bw = width < 480 ? 58 : width < 820 ? 72 : 86;
   const sc = width < 480 ? 0.82 : 1;
@@ -77,6 +132,7 @@ function ShelfRows({ list, mode, color, fg }) {
   }, [list, width, mode, bw, sc]);
 
   let n = 0;
+  const indexOf = new Map(list.map((b, i) => [b.id, i]));
   return (
     <div ref={ref} class={`shelf shelf-${mode}`}>
       {rows.length === 0 && (
@@ -89,7 +145,18 @@ function ShelfRows({ list, mode, color, fg }) {
         <div class="shelf-row" key={ri}>
           <div class="books">
             {r.map((b) => (
-              <ShelfBook key={b.id} book={b} mode={mode} w={bw} sc={sc} color={color} fg={fg} idx={Math.min(n++, 30)} />
+              <ShelfBook
+                key={b.id}
+                book={b}
+                mode={mode}
+                w={bw}
+                sc={sc}
+                color={color}
+                fg={fg}
+                idx={Math.min(n++, 30)}
+                onDropBook={(dragId, side) => onMove?.(dragId, b.id, side)}
+                onNudge={(dir) => nudge(indexOf.get(b.id), dir)}
+              />
             ))}
           </div>
           <div class="plank" />
@@ -189,8 +256,9 @@ function GroupSection({ proposal, group, buckets, counts, mode, editingId, setEd
       e.preventDefault();
       e.stopPropagation();
       setOver(false);
+      if (e.__escribaBook) return; // solto sobre um livro: ele mesmo já posicionou
       const id = e.dataTransfer.getData('text/plain');
-      if (id) assignBooks(proposal.id, [id], group.id);
+      if (id) moveBook(proposal.id, id, group.id); // solto no espaço do grupo: vai para o fim
     },
   };
 
@@ -207,7 +275,9 @@ function GroupSection({ proposal, group, buckets, counts, mode, editingId, setEd
       </header>
       {editing && <GroupEditor proposal={proposal} group={group} onClose={() => setEditingId(null)} />}
 
-      {(direct.length > 0 || kids.length === 0) && <ShelfRows list={direct} mode={mode} color={color} fg={fg} />}
+      {(direct.length > 0 || kids.length === 0) && (
+        <ShelfRows list={direct} mode={mode} color={color} fg={fg} onMove={(id, target, side) => moveBook(proposal.id, id, group.id, target, side)} />
+      )}
       {kids.map((k) => (
         <GroupSection key={k.id} proposal={proposal} group={k} buckets={buckets} counts={counts} mode={mode} editingId={editingId} setEditingId={setEditingId} level={2} />
       ))}
@@ -239,8 +309,9 @@ export function ShelfView({ proposal, books, mode }) {
           onDrop={(e) => {
             e.preventDefault();
             setOverNone(false);
+            if (e.__escribaBook) return;
             const id = e.dataTransfer.getData('text/plain');
-            if (id) assignBooks(proposal.id, [id], null);
+            if (id) moveBook(proposal.id, id, null);
           }}
         >
           <header class="ghead">
@@ -249,7 +320,7 @@ export function ShelfView({ proposal, books, mode }) {
             <span class="gcount">{plural(loose.length, 'livro', 'livros')}</span>
             <p class="gdesc">Ainda não classificados nesta proposta — arraste para um grupo.</p>
           </header>
-          <ShelfRows list={loose} mode={mode} color="oklch(55% 0.02 85)" fg="white" />
+          <ShelfRows list={loose} mode={mode} color="oklch(55% 0.02 85)" fg="white" onMove={(id, target, side) => moveBook(proposal.id, id, null, target, side)} />
         </section>
       )}
 

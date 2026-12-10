@@ -508,9 +508,22 @@ input[type='search']::-webkit-search-cancel-button { display: none; }
 .shelf-row.is-empty .books { min-height: 92px; align-items: center; justify-content: center; }
 .drop-hint { font-size: 0.86rem; color: var(--ink-3); }
 
-.sb { flex: 0 0 auto; cursor: grab; animation: rise 0.55s var(--ease) backwards; animation-delay: calc(var(--i, 0) * 16ms); transition: transform 0.25s var(--ease); touch-action: manipulation; }
+.sb { position: relative; flex: 0 0 auto; cursor: grab; animation: rise 0.55s var(--ease) backwards; animation-delay: calc(var(--i, 0) * 16ms); transition: transform 0.25s var(--ease); touch-action: manipulation; }
 .sb:active { cursor: grabbing; }
 .sb.dragging { opacity: 0.35; }
+.https-hint { display: flex; flex-direction: column; align-items: flex-start; gap: 0.45rem; margin-top: 0.55rem; }
+.camera-error .https-hint { align-items: center; text-align: center; }
+/* marca de onde o livro arrastado vai entrar (antes/depois deste) */
+.drop-bar {
+  position: absolute; top: -8px; bottom: 0; width: 5px; border-radius: 3px; z-index: 3; pointer-events: none;
+  background: var(--c, var(--ink)); box-shadow: 0 0 0 2px var(--paper), 0 2px 8px rgb(0 0 0 / 0.35);
+}
+.sb.drop-before > .drop-bar { left: -8px; }
+.sb.drop-after > .drop-bar { right: -8px; }
+.sb-spine > .drop-bar { top: 0; background: var(--paper); box-shadow: 0 0 0 1.5px var(--ink); } /* a lombada já tem a cor do grupo: marca clara */
+.sb-spine.drop-before > .drop-bar { left: 0; }
+.sb-spine.drop-after > .drop-bar { right: 0; }
+.sb:focus-visible { outline: 2.5px solid var(--ink); outline-offset: 3px; }
 .sb-cover:hover, .sb-spine:hover { transform: translateY(-7px); }
 .sb-cover .cover { box-shadow: 3px 0 7px -2px rgb(30 20 5 / 0.45); }
 .sb-spine {

@@ -5,6 +5,7 @@ import { cameraSupported, secureContextOk } from '../lib/scanner.js';
 import { download, fmtBytes, norm, plural } from '../lib/util.js';
 import { loadDemo } from '../lib/demo.js';
 import { Icon } from '../components/icons.jsx';
+import { HttpsLink } from '../components/HttpsHint.jsx';
 
 const RECOMMENDED = {
   'anthropic/claude-haiku-5.5': 'barato e rápido',
@@ -310,6 +311,7 @@ export function Settings() {
               : !secureContextOk()
                 ? 'Este endereço não é seguro (HTTP). Navegadores só liberam a câmera ao vivo em HTTPS ou localhost. As opções “Tirar foto” continuam funcionando.'
                 : 'Este navegador não expõe a câmera.'}
+            {!secureContextOk() && <HttpsLink explain={false} />}
           </p>
           <p class="muted small">Endereço atual: <span class="mono">{location.origin}</span></p>
         </section>

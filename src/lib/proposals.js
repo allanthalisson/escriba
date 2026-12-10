@@ -4,7 +4,8 @@
 //   id, name, approach, bestFor, createdAt, origin: 'ai' | 'refined' | 'demo' | 'manual',
 //   status: 'ready' | 'assigning' | 'paused' | 'error', progress: 0..1, error?: string,
 //   groups: [{ id, name, emoji, description, parent: null | groupId, ci }],   // no máximo 2 níveis
-//   assign: { [bookId]: groupId }
+//   assign: { [bookId]: groupId },
+//   order?: { [groupId | UNASSIGNED]: [bookId, ...] }   // ordem manual dos livros na prateleira
 // }
 
 import { uid, norm } from './util.js';
@@ -50,6 +51,17 @@ export function normalizeGroups(rawGroups = []) {
   return groups;
 }
 
+/** Ordem manual: { grupo: [ids] } só com strings. */
+function cleanOrder(raw) {
+  const out = {};
+  if (raw && typeof raw === 'object') {
+    for (const [gid, list] of Object.entries(raw)) {
+      if (Array.isArray(list)) out[gid] = list.filter((x) => typeof x === 'string');
+    }
+  }
+  return out;
+}
+
 export function normalizeProposal(raw, extra = {}) {
   const groups = normalizeGroups(raw.groups);
   return {
@@ -64,6 +76,7 @@ export function normalizeProposal(raw, extra = {}) {
     error: raw.error || '',
     groups,
     assign: raw.assign && typeof raw.assign === 'object' ? { ...raw.assign } : {},
+    order: cleanOrder(raw.order),
     demo: !!raw.demo,
     baseOn: raw.baseOn || null,
     ...extra,
@@ -76,7 +89,11 @@ export function childrenOf(proposal, groupId) {
 
 export const topGroups = (proposal) => proposal.groups.filter((g) => !g.parent);
 
-/** Agrupa os livros por grupo. Livros sem grupo válido caem em UNASSIGNED. */
+/**
+ * Agrupa os livros por grupo. Livros sem grupo válido caem em UNASSIGNED.
+ * Dentro de cada grupo vale a ordem manual (proposal.order); livros fora dela vêm depois,
+ * na ordem do acervo.
+ */
 export function bucketBooks(proposal, books) {
   const valid = new Set(proposal.groups.map((g) => g.id));
   const map = new Map([[UNASSIGNED, []]]);
@@ -84,6 +101,17 @@ export function bucketBooks(proposal, books) {
   for (const b of books) {
     const gid = proposal.assign[b.id];
     map.get(valid.has(gid) ? gid : UNASSIGNED).push(b);
+  }
+  const order = proposal.order;
+  if (order) {
+    for (const [gid, list] of map) {
+      const ord = order[gid];
+      if (!ord?.length || list.length < 2) continue;
+      const pos = new Map(ord.map((id, i) => [id, i]));
+      const known = list.filter((b) => pos.has(b.id)).sort((a, b) => pos.get(a.id) - pos.get(b.id));
+      const rest = list.filter((b) => !pos.has(b.id));
+      map.set(gid, [...known, ...rest]);
+    }
   }
   return map;
 }

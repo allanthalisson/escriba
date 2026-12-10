@@ -10,7 +10,7 @@ Tudo roda no navegador. Não há backend nem banco de dados: o acervo fica no `l
 - **Adicionar por foto da capa** — um modelo de visão do OpenRouter identifica o livro (ou vários de uma vez, numa foto de estante) e você confirma antes de entrar no acervo.
 - **Adicionar à mão** — busca por título/autor, cadastro manual e colagem de uma lista de ISBNs.
 - **Propostas de organização** — a IA gera de 3 a 6 propostas diferentes (por gênero, por uso, estilo biblioteca…), com granularidade e orientação opcional. Você compara, refina por conversa, edita grupos, arrasta livros entre eles e marca qual está **em uso**.
-- **Visualização** — estante com capas ou lombadas, mapa (treemap) e lista. Exporta CSV ou copia como texto.
+- **Visualização** — estante com capas ou lombadas, mapa (treemap) e lista. Arraste os livros para outros grupos e para o lado, na ordem que quiser (no teclado: **Alt + ←/→**). Exporta CSV ou copia como texto.
 - **Persistência local** — salva a cada alteração, sincroniza entre abas e avisa se o navegador ficar sem espaço. Backup e restauração em JSON.
 - **Modo demonstração** — em *Ajustes* há um acervo de exemplo com 3 propostas prontas, para ver o resultado sem gastar créditos de IA.
 
@@ -45,12 +45,23 @@ A imagem Docker é construída pelo **GitHub Actions** (`.github/workflows/docke
 
 ### HTTPS é obrigatório para a câmera ao vivo
 
-Os navegadores só liberam `getUserMedia` (câmera) em **HTTPS** ou em `localhost`. Abrindo `http://IP-DA-VPS:8080`, o app funciona normalmente, **exceto a câmera ao vivo** — nesse caso ele oferece os caminhos alternativos que funcionam sem HTTPS: *tirar foto do código de barras*, *escolher da galeria* e *digitar o ISBN*. A foto da capa também funciona assim.
+Os navegadores só liberam a câmera (`getUserMedia`) em **HTTPS** ou em `localhost`. Por isso o contêiner atende em **duas portas**:
 
-Para ter a câmera ao vivo, coloque um domínio com HTTPS na frente:
+| Endereço | O que é |
+|---|---|
+| `http://IP-DA-VPS:8080` | sem HTTPS — tudo funciona, **menos a câmera ao vivo** (ainda dá para *tirar foto do código*, *escolher da galeria* ou *digitar o ISBN*) |
+| `https://IP-DA-VPS:8443` | HTTPS com certificado autoassinado, gerado na primeira inicialização — **libera a câmera ao vivo**, sem precisar de domínio |
+
+No endereço HTTPS o navegador mostra um aviso de certificado **uma vez** (*Avançado → Continuar*): é esperado, o certificado é do próprio servidor. O certificado fica no volume `escriba-certs`, então continua o mesmo nas atualizações. Quando o app é aberto por HTTP, a tela de código de barras mostra o botão **Abrir em HTTPS**.
+
+> **Atenção:** o `localStorage` é separado por endereço. O acervo e a chave do OpenRouter que você criou em `http://…:8080` **não aparecem** em `https://…:8443`. Use **Ajustes → Exportar backup** de um lado e **Importar** do outro (e cole a chave de novo). Depois escolha um endereço só.
+
+Variáveis do compose: `HTTPS_PORT` (porta publicada, padrão 8443) e `TLS_HOSTS` (nomes/IPs extras no certificado, ex.: `IP:203.0.113.10,DNS:livros.exemplo.com`).
+
+**Sem aviso de certificado:** use um domínio com certificado válido na frente (e remova as portas do compose):
 
 - **Nginx Proxy Manager** — crie um *Proxy Host* para `escriba:80` (ou `IP:8080`) e ative *Request a new SSL Certificate* + *Force SSL*.
-- **Traefik** — descomente o bloco de `labels` no `docker-compose.yml`, ajuste domínio, resolver e rede, e remova o bloco `ports`.
+- **Traefik** — descomente o bloco de `labels` no `docker-compose.yml`, ajuste domínio, resolver e rede.
 - **Caddy** — `livros.seudominio.com { reverse_proxy escriba:80 }`.
 - **Cloudflare Tunnel** — aponte o hostname público para `http://escriba:80`.
 
@@ -103,7 +114,8 @@ src/
   views/              Acervo, Adicionar, Organizar, Ajustes
   styles.css          sistema de design
 Dockerfile            build (Node) → Nginx
-nginx.conf            cache, gzip, fallback e Permissions-Policy
+nginx/                configuração do Nginx (HTTP, HTTPS, cache, gzip, fallback)
+docker/               script que gera o certificado autoassinado
 docker-compose.yml    stack para o Portainer
 ```
 

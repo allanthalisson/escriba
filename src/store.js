@@ -4,7 +4,7 @@
 
 import { signal, computed, effect, batch } from '@preact/signals';
 import { uid, debounce, norm } from './lib/util.js';
-import { normalizeProposal, uniqueGroupId, nextColorIndex } from './lib/proposals.js';
+import { normalizeProposal, uniqueGroupId, nextColorIndex, bucketBooks, UNASSIGNED } from './lib/proposals.js';
 
 const DATA_KEY = 'escriba:data:v1';
 const SETTINGS_KEY = 'escriba:settings:v1';
@@ -265,6 +265,27 @@ export function assignBooks(proposalId, bookIds, groupId) {
   });
 }
 
+/**
+ * Move um livro para `groupId` (null = sem grupo) e o posiciona ao lado de `targetId`
+ * (antes ou depois). Sem `targetId`, vai para o fim da prateleira. Serve também para reordenar
+ * dentro do mesmo grupo.
+ */
+export function moveBook(proposalId, bookId, groupId, targetId = null, side = 'before') {
+  patchProposal(proposalId, (p) => {
+    const valid = groupId && p.groups.some((g) => g.id === groupId) ? groupId : null;
+    const assign = { ...p.assign };
+    if (valid) assign[bookId] = valid;
+    else delete assign[bookId];
+    const key = valid || UNASSIGNED;
+    const bucket = bucketBooks({ ...p, assign }, books.value).get(key) || [];
+    const ids = bucket.map((b) => b.id).filter((id) => id !== bookId);
+    const at = targetId ? ids.indexOf(targetId) : -1;
+    if (at < 0) ids.push(bookId);
+    else ids.splice(side === 'after' ? at + 1 : at, 0, bookId);
+    return { assign, order: { ...(p.order || {}), [key]: ids } };
+  });
+}
+
 export function addGroup(proposalId, { name = 'Novo grupo', emoji = '📚', parent = null } = {}) {
   let created = null;
   patchProposal(proposalId, (p) => {
@@ -353,7 +374,9 @@ export function importData(text, mode = 'merge') {
   const newProposals = incomingProposals.filter((p) => !existingSigs.has(sig(p))).map((p) => {
     const assign = {};
     for (const [bid, gid] of Object.entries(p.assign)) if (idMap.has(bid)) assign[idMap.get(bid)] = gid;
-    return { ...p, id: usedPids.has(p.id) ? uid() : p.id, assign };
+    const order = {};
+    for (const [gid, list] of Object.entries(p.order || {})) order[gid] = list.filter((id) => idMap.has(id)).map((id) => idMap.get(id));
+    return { ...p, id: usedPids.has(p.id) ? uid() : p.id, assign, order };
   });
   batch(() => {
     books.value = [...added, ...books.value];

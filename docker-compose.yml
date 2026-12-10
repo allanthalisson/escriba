@@ -6,8 +6,15 @@
 # escriba → Package settings → Change visibility). O bloco "build" é só um plano B: se a imagem
 # não puder ser baixada, o Docker tenta construir a partir do Dockerfile.
 #
-# Variável opcional (aba "Environment variables" do Portainer):
-#   PORT=8080   porta publicada no host (padrão 8080)
+# Portas:
+#   http://IP:8080    sem HTTPS — tudo funciona, menos a câmera ao vivo
+#   https://IP:8443   HTTPS com certificado autoassinado — libera a câmera ao vivo
+#                     (o navegador avisa uma vez: Avançado → Continuar)
+#
+# Variáveis opcionais (aba "Environment variables" do Portainer):
+#   PORT=8080          porta HTTP publicada no host
+#   HTTPS_PORT=8443    porta HTTPS publicada no host
+#   TLS_HOSTS=         nomes/IPs extras do certificado, ex.: IP:203.0.113.10,DNS:livros.exemplo.com
 
 services:
   escriba:
@@ -19,6 +26,12 @@ services:
     restart: unless-stopped
     ports:
       - "${PORT:-8080}:80"
+      - "${HTTPS_PORT:-8443}:443"
+    environment:
+      PUBLIC_HTTPS_PORT: "${HTTPS_PORT:-8443}"
+      TLS_HOSTS: "${TLS_HOSTS:-}"
+    volumes:
+      - escriba-certs:/etc/nginx/certs   # mantém o mesmo certificado entre atualizações
     healthcheck:
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1/healthz"]
       interval: 30s
@@ -26,9 +39,9 @@ services:
       retries: 3
       start_period: 5s
 
-    # --- Exemplo com Traefik (HTTPS automático; necessário para a câmera ao vivo) ---
+    # --- Alternativa com domínio e Traefik (certificado válido, sem aviso no navegador) ---
     # Descomente, troque o domínio e o nome da rede/entrypoint/resolver para os do seu Traefik.
-    # Se usar isto, remova o bloco "ports" acima.
+    # Com isto você pode remover o bloco "ports" acima.
     #
     # labels:
     #   - "traefik.enable=true"
@@ -38,6 +51,9 @@ services:
     #   - "traefik.http.services.escriba.loadbalancer.server.port=80"
     # networks:
     #   - proxy
+
+volumes:
+  escriba-certs:
 
 # networks:
 #   proxy:
