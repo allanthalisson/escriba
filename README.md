@@ -30,7 +30,7 @@ npm run preview    # serve o build
 A imagem Docker é construída pelo **GitHub Actions** (`.github/workflows/docker.yml`) a cada push na `main` e publicada em `ghcr.io/allanthalisson/escriba:latest`. O Portainer só baixa a imagem pronta — não compila nada no servidor. (Troque `allanthalisson` pelo seu usuário se fizer um fork, tanto no `docker-compose.yml` quanto aqui.)
 
 1. **Suba o projeto para o GitHub** (veja a seção abaixo) e espere a Action da aba *Actions* ficar verde (1–3 min).
-2. **Deixe a imagem pública** (uma vez só): GitHub → seu perfil → **Packages** → `escriba` → **Package settings** → **Change visibility** → **Public**. Sem isso o servidor não consegue baixá-la (`denied`/`unauthorized`).
+2. **Confirme que a imagem está pública.** Em repositório público ela já nasce pública; se o servidor reclamar de `denied`/`unauthorized`, vá em GitHub → seu perfil → **Packages** → `escriba` → **Package settings** → **Change visibility** → **Public**.
 3. No Portainer: **Stacks → Add stack → Repository** e preencha:
    - **Repository URL:** `https://github.com/allanthalisson/escriba`
    - **Repository reference:** `refs/heads/main`

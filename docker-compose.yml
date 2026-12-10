@@ -2,9 +2,9 @@
 # Compose path: docker-compose.yml
 #
 # A imagem é publicada pelo GitHub Actions em ghcr.io/allanthalisson/escriba:latest
-# (precisa estar pública: github.com → seu perfil → Packages → escriba → Package settings
-# → Change visibility → Public). O bloco "build" é só um plano B: se a imagem ainda não
-# puder ser baixada, o Docker constrói a partir do Dockerfile.
+# (em repositório público ela já fica pública; se der "denied", ajuste em github.com → Packages →
+# escriba → Package settings → Change visibility). O bloco "build" é só um plano B: se a imagem
+# não puder ser baixada, o Docker tenta construir a partir do Dockerfile.
 #
 # Variável opcional (aba "Environment variables" do Portainer):
 #   PORT=8080   porta publicada no host (padrão 8080)
