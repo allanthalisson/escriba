@@ -27,19 +27,21 @@ npm run preview    # serve o build
 
 ## Deploy na VPS com Portainer (a partir do GitHub)
 
-1. **Suba o projeto para o GitHub** (veja a seção abaixo). O `package-lock.json` precisa estar no repositório.
-2. No Portainer: **Stacks → Add stack → Repository**.
-3. Preencha:
-   - **Repository URL:** `https://github.com/SEU_USUARIO/escriba` (para repositório privado, ative *Authentication* e use um token com permissão de leitura).
+A imagem Docker é construída pelo **GitHub Actions** (`.github/workflows/docker.yml`) a cada push na `main` e publicada em `ghcr.io/allanthalisson/escriba:latest`. O Portainer só baixa a imagem pronta — não compila nada no servidor. (Troque `allanthalisson` pelo seu usuário se fizer um fork, tanto no `docker-compose.yml` quanto aqui.)
+
+1. **Suba o projeto para o GitHub** (veja a seção abaixo) e espere a Action da aba *Actions* ficar verde (1–3 min).
+2. **Deixe a imagem pública** (uma vez só): GitHub → seu perfil → **Packages** → `escriba` → **Package settings** → **Change visibility** → **Public**. Sem isso o servidor não consegue baixá-la (`denied`/`unauthorized`).
+3. No Portainer: **Stacks → Add stack → Repository** e preencha:
+   - **Repository URL:** `https://github.com/allanthalisson/escriba`
    - **Repository reference:** `refs/heads/main`
    - **Compose path:** `docker-compose.yml`
    - **Environment variables (opcional):** `PORT=8080` — porta publicada no host.
-4. **Deploy the stack.** O Portainer clona o repositório e faz o build da imagem (Node 22 compila, Nginx serve os arquivos estáticos). O primeiro build leva alguns minutos.
-5. Para atualizar: faça o push no GitHub e, na stack, use **Pull and redeploy** (ou ative *GitOps updates* para fazer isso automaticamente).
+4. **Deploy the stack.**
+5. Para atualizar: faça o push, espere a Action terminar e, na stack, use **Pull and redeploy** com **Re-pull image** ligado.
 
-> **Erro `pull access denied for escriba`?** A imagem é construída no próprio servidor, não existe em nenhum registry. Por isso o compose não tem `image:`; se aparecer esse erro, confira que não há `image:` no YAML e desligue a opção **Re-pull image** da stack.
-
-> A stack usa `build:`, então precisa rodar em um host Docker standalone (ou em Swarm com a imagem já publicada em um registry — o Swarm não faz build).
+> Prefere não deixar a imagem pública? Crie um token do GitHub com `read:packages` e cadastre em Portainer → **Registries → Custom registry** (`ghcr.io`).
+>
+> O `docker-compose.yml` também tem um bloco `build:` como plano B: se a imagem não puder ser baixada, o Docker tenta construí-la a partir do Dockerfile.
 
 ### HTTPS é obrigatório para a câmera ao vivo
 

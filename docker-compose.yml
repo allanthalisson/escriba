@@ -1,15 +1,17 @@
 # Escriba — stack para o Portainer (Stacks → Add stack → Repository)
 # Compose path: docker-compose.yml
 #
+# A imagem é publicada pelo GitHub Actions em ghcr.io/allanthalisson/escriba:latest
+# (precisa estar pública: github.com → seu perfil → Packages → escriba → Package settings
+# → Change visibility → Public). O bloco "build" é só um plano B: se a imagem ainda não
+# puder ser baixada, o Docker constrói a partir do Dockerfile.
+#
 # Variável opcional (aba "Environment variables" do Portainer):
 #   PORT=8080   porta publicada no host (padrão 8080)
-#
-# Importante: não coloque "image:" aqui. A imagem é construída no próprio host a partir do
-# Dockerfile; com "image: escriba:latest" o Portainer tenta baixá-la de um registry e dá
-# "pull access denied". Se a stack tiver "Re-pull image" ligado, desligue.
 
 services:
   escriba:
+    image: ghcr.io/allanthalisson/escriba:latest
     build:
       context: .
       dockerfile: Dockerfile
