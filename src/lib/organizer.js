@@ -59,34 +59,69 @@ async function classify(ids, { hints = {}, signal }) {
         }
       },
     });
-    for (const p of targets) patchProposal(p.id, { status: 'ready', progress: 1, error: errors.length && !assigned ? errors[0] : '' });
+    const left = Math.max(0, need.length - assigned);
+    for (const p of targets) {
+      const todo = unassignedBooks(findProposal(p.id), books.value).length;
+      patchProposal(p.id, { status: 'ready', progress: 1 - todo / Math.max(1, books.value.length), error: errors.length && !assigned ? errors[0] : '' });
+    }
     if (errors.length && !assigned) throw new Error(errors[0]);
-    return { assigned, errors };
+    return { assigned, errors, left };
   } catch (e) {
     for (const p of targets) patchProposal(p.id, { status: e.name === 'AbortError' ? 'paused' : 'error', error: e.name === 'AbortError' ? '' : e.message });
     throw e;
   }
 }
 
-/** Cria N propostas novas e já classifica todos os livros nelas. */
+/** Aviso quando a classificação terminou mas sobraram livros sem grupo (o que já foi feito fica salvo). */
+const leftoverNote = ({ left, errors }) =>
+  left > 0
+    ? `${left} ${left === 1 ? 'livro ficou' : 'livros ficaram'} sem grupo${errors[0] ? ` (${errors[0]})` : ''}. O resto já está salvo. Feche este aviso e use “Classificar agora” para continuar de onde parou.`
+    : undefined;
+
+const FATAL = new Set([401, 402, 403, 404]);
+const isFatal = (e) => e.name === 'AbortError' || FATAL.has(e.status) || e.code === 'nokey' || e.code === 'nomodel' || e.code === 'credits';
+
+/**
+ * Cria N propostas novas e já classifica todos os livros nelas.
+ * Uma proposta por requisição (respostas pequenas): em acervos grandes, pedir tudo de uma vez
+ * estoura limite de tokens/créditos. Cada proposta é guardada assim que chega; se uma falhar,
+ * as anteriores continuam valendo.
+ */
 export async function generateProposals({ count, granularity, guidance }) {
   const signal = begin('propose', 'Desenhando propostas de organização…');
+  const created = [];
+  let designError = '';
   try {
-    const raw = await proposeTaxonomies({
-      books: books.value,
-      count,
-      granularity,
-      guidance,
-      existing: proposals.value.filter((p) => !p.demo),
-      signal,
-    });
-    const added = addProposals(raw.map((r) => ({ ...r, origin: 'ai', status: 'assigning', progress: 0 })));
-    await classify(added.map((p) => p.id), { signal });
-    finish();
-    return added.map((p) => p.id);
+    for (let i = 0; i < count; i++) {
+      job.value = { kind: 'propose', label: `Desenhando a proposta ${i + 1} de ${count}…`, done: i, total: count };
+      let raw = null;
+      for (let attempt = 0; attempt < 2 && !raw; attempt++) {
+        try {
+          // `existing` inclui as que acabaram de ser criadas, para a próxima trazer um critério novo
+          [raw] = await proposeTaxonomies({ books: books.value, count: 1, granularity, guidance, existing: proposals.value.filter((p) => !p.demo), signal });
+        } catch (e) {
+          if (isFatal(e)) throw e;
+          if (attempt === 1 || !['parse', 'empty'].includes(e.code)) {
+            designError = e.message;
+            break;
+          }
+        }
+      }
+      if (!raw) break;
+      const [p] = addProposals([{ ...raw, origin: 'ai', status: 'assigning', progress: 0 }]);
+      created.push(p);
+    }
+    if (!created.length) throw new Error(designError || 'A IA não devolveu nenhuma proposta. Tente de novo.');
+    const res = await classify(created.map((p) => p.id), { signal });
+    finish(
+      [designError ? `Criei ${created.length} de ${count} propostas. O que faltou: ${designError}` : '', leftoverNote(res) || '']
+        .filter(Boolean)
+        .join(' ') || undefined
+    );
+    return created.map((p) => p.id);
   } catch (e) {
     finish(messageOf(e));
-    return [];
+    return created.map((p) => p.id);
   }
 }
 
@@ -99,8 +134,7 @@ export async function classifyPending(ids) {
   if (!targets.length) return;
   const signal = begin('classify', 'Classificando os livros…');
   try {
-    await classify(targets, { signal });
-    finish();
+    finish(leftoverNote(await classify(targets, { signal })));
   } catch (e) {
     finish(messageOf(e));
   }
@@ -136,8 +170,7 @@ export async function refineProposal(proposalId, instruction) {
       [{ name: rev.name || `${base.name} (refinada)`, approach: rev.approach, bestFor: rev.bestFor, groups, assign, origin: 'refined', baseOn: base.id, status: 'assigning', progress: 0 }],
       { activate: false }
     );
-    await classify([created.id], { hints: { [created.id]: hint }, signal });
-    finish();
+    finish(leftoverNote(await classify([created.id], { hints: { [created.id]: hint }, signal })));
     return created.id;
   } catch (e) {
     finish(messageOf(e));

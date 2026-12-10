@@ -98,15 +98,43 @@ function cleanTaxonomy(raw) {
   };
 }
 
-export async function proposeTaxonomies({ books, count = 4, granularity = 'medium', guidance = '', existing = [], signal }) {
+/** Linha curta (título | autor | ano | 2 assuntos) para desenhar a estrutura sem estourar o contexto. */
+function compactLine(b, i) {
+  const title = truncate(b.title + (b.subtitle ? `: ${b.subtitle}` : ''), 70);
+  const author = truncate((b.authors || [])[0] || '', 32);
+  const subj = truncate((b.subjects || []).slice(0, 2).join('; '), 40);
+  return `${i} | ${title} | ${author} | ${b.year || ''} | ${subj}`;
+}
+
+/**
+ * Desenha `count` propostas (só a estrutura de grupos). Acervo grande → manda uma amostra distribuída;
+ * se o modelo reclamar do tamanho do pedido, a amostra encolhe sozinha e tenta de novo.
+ */
+export async function proposeTaxonomies(args) {
+  let cap = 220;
+  for (;;) {
+    try {
+      return await proposeOnce({ ...args, cap });
+    } catch (e) {
+      if (e.code === 'toolarge' && cap > 60) {
+        cap = Math.floor(cap / 2);
+        continue;
+      }
+      throw e;
+    }
+  }
+}
+
+async function proposeOnce({ books, count = 4, granularity = 'medium', guidance = '', existing = [], signal, cap }) {
   const n = books.length;
-  // acervos enormes: usa uma amostra bem distribuída para desenhar a estrutura
-  const MAX_SAMPLE = 450;
+  // acervos grandes: usa uma amostra bem distribuída para desenhar a estrutura
+  const MAX_SAMPLE = cap;
   const step = n > MAX_SAMPLE ? n / MAX_SAMPLE : 1;
   const sample = [];
   for (let i = 0; i < n; i += step) sample.push(books[Math.floor(i)]);
-  const lines = sample.map((b, i) => bookLine(b, i + 1)).join('\n');
+  const lines = sample.map((b, i) => compactLine(b, i + 1)).join('\n');
   const g = granularityFor(n, granularity);
+  const many = count > 1;
 
   const existingTxt = existing.length
     ? `\nPropostas que o usuário JÁ TEM (não repita o critério delas, traga ideias novas):\n${existing.map((p) => `- "${p.name}": ${p.approach}`).join('\n')}\n`
@@ -116,7 +144,7 @@ export async function proposeTaxonomies({ books, count = 4, granularity = 'mediu
   const prompt = `Acervo pessoal com ${n} livros${n > MAX_SAMPLE ? ` (amostra de ${sample.length})` : ''}. Formato: nº | título | autor(es) | ano | assuntos
 ${lines}
 ${guidanceTxt}${existingTxt}
-TAREFA: crie ${count} PROPOSTAS DE ORGANIZAÇÃO realmente diferentes entre si para este acervo — cada uma com um critério distinto, não variações cosméticas da mesma ideia. Alguns critérios possíveis (adapte ao acervo; não precisa usar todos):
+TAREFA: crie ${count} ${many ? 'PROPOSTAS' : 'PROPOSTA'} DE ORGANIZAÇÃO ${many ? 'realmente diferentes entre si para este acervo — cada uma com um critério distinto, não variações cosméticas da mesma ideia' : 'para este acervo, com um critério claramente diferente do de qualquer proposta que o usuário já tenha'}. Alguns critérios possíveis (adapte ao acervo; não precisa usar todos):
 - por gênero/tema, como numa livraria;
 - por área do conhecimento, no estilo de biblioteca (CDD);
 - por uso/intenção do leitor (ler agora, estudar, consultar, trabalho, presentear, reler…);
@@ -132,14 +160,15 @@ REGRAS:
 - Baseie os grupos no conteúdo REAL do acervo; não crie categorias que ficariam vazias.
 - ids únicos dentro de cada proposta: "g1", "g2", …
 
-Responda em JSON compacto:
+Responda em JSON compacto${many ? '' : ' (uma única proposta dentro de "proposals")'}:
 {"proposals":[{"name":"nome curto da proposta","approach":"critério em 1-2 frases","best_for":"quando essa organização funciona melhor (1 frase)","groups":[{"id":"g1","name":"…","emoji":"📚","description":"…","parent":null}]}]}`;
 
   const { text } = await chat({
     model: settings.value.textModel,
     messages: [{ role: 'system', content: SYSTEM }, { role: 'user', content: prompt }],
     temperature: 0.85,
-    maxTokens: Math.min(16000, 3500 + count * 2200),
+    // pouco por vez: respostas enormes estouram créditos/limite do modelo e vêm cortadas
+    maxTokens: Math.min(12000, 3000 + count * 1800),
     signal,
   });
   const data = parseJsonLoose(text);
@@ -177,7 +206,7 @@ function resolveGroup(p, value, byName) {
  * Chama onProgress({ done, total, partial }) a cada lote, onde partial = { [proposalId]: { [bookId]: groupId } }.
  * hints: { [proposalId]: { [bookId]: "nome do grupo anterior" } } (usado ao refinar).
  */
-export async function classifyBooks({ books, proposals, hints = {}, onProgress, signal, batchSize = 40, concurrency = 3 }) {
+export async function classifyBooks({ books, proposals, hints = {}, onProgress, signal, batchSize = 40, concurrency = 2 }) {
   if (!books.length || !proposals.length) return { assigned: 0, errors: [] };
   const schemes = proposals.slice(0, LETTERS.length).map((p, i) => ({
     p,
@@ -241,17 +270,37 @@ Responda em JSON compacto, com UM item por livro e usando exatamente os números
     return partial;
   }
 
-  async function pass(list, size, label) {
+  /**
+   * Roda um lote. Se a resposta vier cortada/inválida ou o pedido for grande demais, divide o lote
+   * ao meio e tenta cada metade (até lotes de 5 livros) — assim um lote ruim não derruba o resto.
+   */
+  async function runSafe(batch) {
+    try {
+      return await runBatch(batch);
+    } catch (e) {
+      if (e.name === 'AbortError' || FATAL.has(e.status) || e.code === 'nokey' || e.code === 'credits') throw e;
+      const structural = ['toolarge', 'parse', 'empty'].includes(e.code);
+      if (!structural || batch.length <= 5) throw e;
+      const mid = Math.ceil(batch.length / 2);
+      const first = await runSafe(batch.slice(0, mid));
+      const second = await runSafe(batch.slice(mid));
+      const merged = {};
+      for (const s of schemes) merged[s.p.id] = { ...first[s.p.id], ...second[s.p.id] };
+      return merged;
+    }
+  }
+
+  async function pass(list, size, label, conc = concurrency) {
     const numbered = list.map((b, k) => ({ b, i: k + 1 }));
     const batches = chunk(numbered, size);
-    await pool(batches, concurrency, async (batch) => {
+    await pool(batches, conc, async (batch) => {
       try {
-        const partial = await runBatch(batch);
+        const partial = await runSafe(batch);
         done += batch.length;
         onProgress?.({ done: Math.min(done, books.length), total: books.length, partial });
       } catch (e) {
         if (e.name === 'AbortError') throw e;
-        if (FATAL.has(e.status) || e.code === 'nokey') throw e;
+        if (FATAL.has(e.status) || e.code === 'nokey' || e.code === 'credits') throw e;
         errors.push(`${label}: ${e.message}`);
       }
     });
@@ -259,11 +308,13 @@ Responda em JSON compacto, com UM item por livro e usando exatamente os números
 
   await pass(books, batchSize, 'lote');
 
-  // segunda chance: livros que ficaram sem grupo em alguma proposta, em lotes menores
-  const missing = books.filter((b) => schemes.some((s) => !result[s.p.id][b.id]));
-  if (missing.length && missing.length < books.length) {
+  // novas tentativas, mais devagar e em lotes menores, só para o que ficou sem grupo
+  // (erro de rate limit, resposta que esqueceu livros…)
+  for (const [size, label] of [[20, 'nova tentativa'], [10, 'última tentativa']]) {
+    const missing = books.filter((b) => schemes.some((s) => !result[s.p.id][b.id]));
+    if (!missing.length || missing.length >= books.length) break;
     done = books.length - missing.length;
-    await pass(missing, 15, 'nova tentativa');
+    await pass(missing, size, label, 1);
   }
   const assigned = books.filter((b) => schemes.every((s) => result[s.p.id][b.id])).length;
   return { assigned, errors };

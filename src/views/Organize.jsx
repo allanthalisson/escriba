@@ -13,6 +13,7 @@ import {
   toast,
 } from '../store.js';
 import { job, cancelJob, clearJobError, generateProposals, classifyPending, refineProposal } from '../lib/organizer.js';
+import { aiNote } from '../lib/openrouter.js';
 import { bucketBooks, countsWithChildren, proposalToCsv, topGroups, unassignedBooks, UNASSIGNED } from '../lib/proposals.js';
 import { groupColor } from '../lib/palette.js';
 import { download, plural } from '../lib/util.js';
@@ -99,7 +100,10 @@ function GenerateForm({ compact = false }) {
             'Adicione pelo menos 4 livros.'
           ) : (
             <>
-              Envia título, autor, ano, assuntos e um trecho da descrição dos {n} livros ao modelo <span class="mono">{s.textModel}</span>. Cada proposta terá ~{g.min}–{g.max} grupos.
+              {n > 220
+                ? <>Envia título, autor, ano e assuntos de uma amostra de ~220 dos seus {n} livros ao modelo </>
+                : <>Envia título, autor, ano e assuntos dos {n} livros ao modelo </>}
+              <span class="mono">{s.textModel}</span>. Uma proposta por vez, e depois todos os livros são classificados em lotes pequenos (pode levar alguns minutos com acervos grandes). Cada proposta terá ~{g.min}–{g.max} grupos.
             </>
           )}
         </p>
@@ -128,6 +132,7 @@ function JobBar() {
       <span class="spinner" />
       <span class="jobbar-label">
         {j.label} {pct !== null && <b>{j.done}/{j.total}</b>}
+        {aiNote.value && <small class="jobbar-note">{aiNote.value}</small>}
       </span>
       <span class={`progress ${pct === null ? 'indeterminate' : ''}`}>
         <i style={pct !== null ? { width: `${pct}%` } : undefined} />

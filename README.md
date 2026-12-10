@@ -75,6 +75,18 @@ Em **Ajustes**:
 2. Escolha os modelos de **texto** (propostas e classificação) e de **visão** (leitura de capas). O seletor lista os modelos disponíveis no OpenRouter e avisa se o escolhido não existe ou não lê imagens. O padrão é `anthropic/claude-haiku-5.5` para os dois — rápido e barato para esse uso.
 3. Opcional: uma chave do Google Books melhora a busca por ISBN (sem ela o app usa só a cota anônima, que costuma estar esgotada, e recorre às outras fontes).
 
+### Acervos grandes (centenas de livros)
+
+A IA nunca recebe o acervo inteiro de uma vez:
+
+- **Propostas:** são desenhadas **uma por requisição**, olhando uma amostra de até ~220 livros (título, autor, ano, assuntos). Cada proposta é salva assim que chega.
+- **Classificação:** os livros vão em **lotes pequenos** (20–40), com no máximo 2 requisições em paralelo. Se uma resposta vier cortada ou grande demais, o lote é dividido ao meio automaticamente.
+- **Rate limit (429):** o app respeita o `Retry-After` do provedor, espera com intervalos crescentes e **pausa todas as requisições juntas**; a barra de progresso mostra quanto falta para retomar.
+- **Créditos baixos (402):** se o OpenRouter avisar que a conta só cobre respostas de N tokens, o app reduz o tamanho das respostas sozinho.
+- **Nada se perde:** cada lote concluído já é salvo no navegador. Se algo falhar (ou você cancelar), use **Continuar de onde parou** / **Classificar agora** — só os livros que ainda estão sem grupo são enviados de novo.
+
+Com 200+ livros a classificação leva alguns minutos; deixe a aba aberta. Se o provedor do modelo for muito restritivo, troque o modelo em **Ajustes**.
+
 ### Sobre a chave de API
 
 O app é 100% client-side: **a chave fica no `localStorage` do seu navegador** e as chamadas ao OpenRouter saem direto dele. Isso é simples e funciona bem para uso pessoal, mas significa que:

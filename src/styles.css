@@ -423,7 +423,8 @@ input[type='search']::-webkit-search-cancel-button { display: none; }
 .demo-hint { margin-top: 1rem; padding-top: 0.9rem; border-top: 1px dashed var(--rule-strong); }
 
 .jobbar { position: sticky; top: 0.6rem; z-index: 20; display: flex; align-items: center; gap: 0.9rem; padding: 0.75rem 1rem; background: var(--card); border: 1px solid var(--ink); border-radius: 10px; box-shadow: 0 14px 30px -18px rgb(20 30 25 / 0.55); }
-.jobbar-label { white-space: nowrap; }
+.jobbar-label { white-space: nowrap; min-width: 0; }
+.jobbar-note { display: block; white-space: normal; margin-top: 0.1rem; font-size: 0.78rem; font-weight: 400; color: var(--ink-3); }
 .jobbar.is-error { border-color: var(--bad); background: oklch(97% 0.02 28); color: var(--bad); }
 .jobbar.is-error span { flex: 1; }
 
